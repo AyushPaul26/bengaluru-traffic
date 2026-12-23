@@ -76,7 +76,9 @@ For Google:
 
 The collector logs rain (Open-Meteo) and the provider's own estimate for departures 30 and 60
 minutes ahead, so the report compares our model with the provider directly. For data collected
-without rain columns: `fetch_weather.py` then `forecast.py --weather data/weather.csv`.
+without rain columns or with missing observations: `fetch_weather.py` then
+`forecast.py --weather data/weather.csv`. Logged rain takes priority; the report shows how many
+sample timestamps are logged, backfilled, or still missing.
 
 ## 3D simulation
 

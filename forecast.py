@@ -9,7 +9,7 @@ Forecasters, scored on the last --test-days days (never seen in training):
   provider the routing provider's own estimate for that departure time, logged by the
            collector (config.BENCHMARK_HORIZONS_MIN); only when the data has it
 
-Rain comes from the precip_* columns the collector logs. For older data without them,
+Rain comes from the precip_* columns the collector logs. For older data or gaps,
 run fetch_weather.py and pass --weather data/weather.csv; observed rain then stands in
 for the rain forecast, which flatters the model (the report says so).
 
@@ -61,13 +61,30 @@ def load_wide(path):
 def load_rain(df, weather_path):
     """Rain per timestamp: observed precip_mm plus any logged forecasts (precip_fc_<h>_mm)."""
     cols = [c for c in df.columns if c.startswith("precip_")]
-    if cols and df["precip_mm"].notna().any():
-        return df.groupby("timestamp")[cols].mean(), "logged with each sample"
-    if weather_path:
+    rain = df.groupby("timestamp")[cols].mean()
+    if "precip_mm" not in rain:
+        rain["precip_mm"] = np.nan
+    timestamps = rain.index
+    total = len(timestamps)
+    logged = int(rain["precip_mm"].notna().sum())
+    backfill_source = "backfilled"
+    if weather_path and logged < total:
         w = pd.read_csv(weather_path)
         w["timestamp"] = pd.to_datetime(w["timestamp"])
-        return w.set_index("timestamp")[["precip_mm"]], f"backfilled from {weather_path}"
-    return pd.DataFrame({"precip_mm": []}, index=pd.DatetimeIndex([], tz=df.timestamp.dt.tz)), "none"
+        # Logged zero is a valid observation. Keep it and all logged forecasts;
+        # weather-only timestamps also remain available for lag/target features.
+        rain = rain.combine_first(w.set_index("timestamp")[["precip_mm"]])
+        backfill_source += f" from {weather_path}"
+    if not total:
+        return rain, "none"
+    known = int(rain["precip_mm"].reindex(timestamps).notna().sum())
+
+    def share(count):
+        return f"{count}/{total} ({100 * count / total:.0f}%)"
+
+    source = (f"logged: {logged}/{total} timestamps ({100 * logged / total:.0f}%); "
+              f"{backfill_source}: {share(known - logged)}; missing: {share(total - known)}")
+    return rain, source
 
 
 def load_provider(df, h_min):
